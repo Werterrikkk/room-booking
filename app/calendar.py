@@ -4,7 +4,6 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date
 from time import monotonic
-from weakref import WeakValueDictionary
 
 import httpx
 
@@ -19,36 +18,47 @@ class DayInfo:
     stale: bool = False
 
 
+@dataclass(frozen=True)
+class CachedDay:
+    info: DayInfo
+    expires_at: float
+
+
 class Calendar:
     def __init__(self, client: httpx.AsyncClient):
         self._client = client
-        self._cache: OrderedDict[date, tuple[float, DayInfo]] = OrderedDict()
-        # Когда последний запрос к дате завершится, её блокировка освободит память.
-        self._locks: WeakValueDictionary[date, asyncio.Lock] = WeakValueDictionary()
+        self._cache: OrderedDict[date, CachedDay] = OrderedDict()
+        self._loading: dict[date, asyncio.Event] = {}
 
     async def check(self, day: date) -> DayInfo:
-        lock = self._locks.setdefault(day, asyncio.Lock())
-        async with lock:
-            cached = self._cache.get(day)
-            if cached:
-                expires_at, info = cached
-                if monotonic() < expires_at:
-                    self._cache.move_to_end(day)
-                    return info
+        # Если первый запрос отменят, один из ожидающих повторит загрузку.
+        while day in self._loading:
+            await self._loading[day].wait()
 
-            info = await self._fetch(day)
-            ttl = FALLBACK_TTL if info.stale else DAY_TTL
-            self._cache[day] = (monotonic() + ttl, info)
+        cached = self._cache.get(day)
+        if cached and monotonic() < cached.expires_at:
             self._cache.move_to_end(day)
-            if len(self._cache) > CACHE_SIZE:
-                self._cache.popitem(last=False)
+            return cached.info
+
+        self._loading[day] = asyncio.Event()
+        try:
+            info = await self._fetch(day)
+            self._remember(day, info)
             return info
+        finally:
+            self._loading.pop(day).set()
+
+    def _remember(self, day: date, info: DayInfo) -> None:
+        ttl = FALLBACK_TTL if info.stale else DAY_TTL
+        self._cache[day] = CachedDay(info, monotonic() + ttl)
+        self._cache.move_to_end(day)
+        if len(self._cache) > CACHE_SIZE:
+            self._cache.popitem(last=False)
 
     async def _fetch(self, day: date) -> DayInfo:
-        for attempt in range(3):
-            if attempt:
-                delay = 0.1 * 2 ** (attempt - 1) + random.uniform(0, 0.05)
-                await asyncio.sleep(delay)
+        for delay in (0, 0.1, 0.2):
+            if delay:
+                await asyncio.sleep(delay + random.uniform(0, 0.05))
             try:
                 response = await self._client.get(day.strftime("%Y%m%d"))
             except (
