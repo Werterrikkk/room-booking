@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:17.6-bookworm
+    environment:
+      POSTGRES_USER: booking
+      POSTGRES_DB: booking
+      POSTGRES_PASSWORD_FILE: /credentials/db-password
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        if [ ! -s "$$POSTGRES_PASSWORD_FILE" ]; then
+          cat /proc/sys/kernel/random/uuid > "$$POSTGRES_PASSWORD_FILE"
+        fi
+        exec docker-entrypoint.sh postgres
+    volumes:
+      - database:/var/lib/postgresql/data
+      - credentials:/credentials
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U booking -d booking"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  calendar:
+    build: .
+    command: ["uvicorn", "stub_calendar.main:app", "--host", "0.0.0.0", "--port", "9000"]
+    ports:
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:9000/control/mode', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      calendar:
+        condition: service_healthy
+    environment:
+      DB_PASSWORD_FILE: /credentials/db-password
+      CALENDAR_BASE_URL: ${CALENDAR_BASE_URL:-http://calendar:9000}
+      CLEANUP_INTERVAL: ${CLEANUP_INTERVAL:-5}
+    volumes:
+      - credentials:/credentials:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  database:
+  credentials:
