@@ -36,6 +36,54 @@ async def test_concurrent_checks_share_one_call_per_day():
     assert sorted(paths) == ["/20260907", "/20260912"]
 
 
+async def test_slow_day_does_not_block_another_date():
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(request):
+        if request.url.path == "/20260907":
+            started.set()
+            await release.wait()
+        return httpx.Response(200, text="0")
+
+    async with mock_client(handler) as client:
+        service = Calendar(client)
+        monday = asyncio.create_task(service.check(MONDAY))
+        try:
+            async with asyncio.timeout(2):
+                await started.wait()
+                assert await service.check(SATURDAY) == DayInfo(working=True)
+        finally:
+            release.set()
+            await monday
+
+
+async def test_waiter_can_retry_if_first_request_is_cancelled():
+    started = asyncio.Event()
+    calls = 0
+
+    async def handler(request):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            await asyncio.Event().wait()
+        return httpx.Response(200, text="1")
+
+    async with mock_client(handler) as client, asyncio.timeout(2):
+        service = Calendar(client)
+        first = asyncio.create_task(service.check(MONDAY))
+        await started.wait()
+        second = asyncio.create_task(service.check(MONDAY))
+        await asyncio.sleep(0)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert await second == DayInfo(working=False)
+        assert await service.check(MONDAY) == DayInfo(working=False)
+    assert calls == 2
+
+
 @pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectError, httpx.ReadError])
 async def test_retry_after_network_failure_and_5xx(error):
     calls = 0
