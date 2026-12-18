@@ -10,8 +10,8 @@ from app.schemas import (
     CreateResourceRequest,
     EquipmentKind,
     Identifier,
-    Page,
     Resource,
+    ResourceList,
 )
 from app.services.resources import ResourceService
 
@@ -34,7 +34,7 @@ async def list_resources(
     offset: Offset = 0,
     is_active: bool | None = None,
     equipment: Annotated[list[EquipmentKind] | None, Query()] = None,
-) -> Page[Resource]:
+) -> ResourceList:
     return await service.list_rooms(limit, offset, is_active, equipment or [])
 
 

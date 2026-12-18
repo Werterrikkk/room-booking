@@ -127,7 +127,7 @@ class BookingService:
         start: datetime | None,
         end: datetime | None,
         sort: str,
-    ) -> schemas.Page[schemas.Booking]:
+    ) -> schemas.BookingList:
         if sort not in {"starts_at", "-starts_at", "created_at", "-created_at"}:
             raise InvalidRequest("Недопустимое значение параметра sort")
         if start is not None and end is not None and start > end:
@@ -137,6 +137,6 @@ class BookingService:
             rows, pagination = await bookings.list_bookings(
                 db, user_id, limit, offset, resource_id, status, start, end, sort, now
             )
-            return schemas.Page[schemas.Booking](
+            return schemas.BookingList(
                 data=[current_response(row, now) for row in rows], pagination=pagination
             )

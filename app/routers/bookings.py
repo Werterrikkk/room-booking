@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, Query, Response
 from app.dependencies import CurrentUser, Limit, Offset, booking_service, idempotency_key
 from app.schemas import (
     Booking,
+    BookingList,
     BookingStatus,
     CreateBookingRequest,
     Identifier,
-    Page,
     Timestamp,
 )
 from app.services.bookings import BookingService
@@ -42,7 +42,7 @@ async def list_bookings(
     start: Annotated[Timestamp | None, Query(alias="from")] = None,
     end: Annotated[Timestamp | None, Query(alias="to")] = None,
     sort: str = "starts_at",
-) -> Page[Booking]:
+) -> BookingList:
     return await service.list_bookings(
         user.id, limit, offset, resource_id, status, start, end, sort
     )

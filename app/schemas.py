@@ -97,8 +97,13 @@ class Pagination(BaseModel):
     has_more: bool
 
 
-class Page[T](BaseModel):
-    data: list[T]
+class ResourceList(BaseModel):
+    data: list[Resource]
+    pagination: Pagination
+
+
+class BookingList(BaseModel):
+    data: list[Booking]
     pagination: Pagination
 
 

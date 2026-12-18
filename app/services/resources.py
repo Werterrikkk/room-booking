@@ -61,12 +61,12 @@ class ResourceService:
         offset: int,
         is_active: bool | None,
         equipment: list[schemas.EquipmentKind],
-    ) -> schemas.Page[schemas.Resource]:
+    ) -> schemas.ResourceList:
         async with self.sessions() as db:
             rooms, pagination = await resources.list_resources(
                 db, limit, offset, is_active, equipment
             )
-            return schemas.Page[schemas.Resource](data=rooms, pagination=pagination)
+            return schemas.ResourceList(data=rooms, pagination=pagination)
 
     async def availability(self, resource_id: int, day: date) -> schemas.AvailabilityResponse:
         start = datetime.combine(day, time.min, tzinfo=MSK)
